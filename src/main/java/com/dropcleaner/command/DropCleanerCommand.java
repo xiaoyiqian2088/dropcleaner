@@ -15,6 +15,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.item.ItemStack;
@@ -74,6 +75,11 @@ public final class DropCleanerCommand {
     }
 
     public static void register() {
+        // 停服时清掉未确认的清理请求和选区，避免跨世界残留
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            PENDING.clear();
+            SELECTIONS.clear();
+        });
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(tree("dropcleaner"));
             dispatcher.register(tree("dc"));

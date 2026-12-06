@@ -12,6 +12,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.PersistentState;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +29,8 @@ import java.util.Set;
 public class DropCleanerData extends PersistentState {
 
     private static final String DATA_NAME = "dropcleaner_cache";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("dropcleaner");
 
     private final List<CleanBatch> batches = new ArrayList<>();
 
@@ -274,7 +279,13 @@ public class DropCleanerData extends PersistentState {
                 }
                 // 合并后的堆可能有上千个，而 1.21.1 编码时强校验数量，所以只存「单个物品模板 + 数量」
                 NbtCompound stored = new NbtCompound();
-                stored.put("item", stack.copyWithCount(1).encode(registries));
+                try {
+                    stored.put("item", stack.copyWithCount(1).encode(registries));
+                } catch (RuntimeException error) {
+                    // 单个物品编码失败不能拖垮整次存档：记日志后跳过这一堆
+                    LOGGER.warn("物品编码失败，已跳过: {} ({})", stack, error.getMessage());
+                    continue;
+                }
                 stored.putInt("amount", stack.getCount());
                 items.add(stored);
             }
@@ -331,8 +342,14 @@ public class DropCleanerData extends PersistentState {
                     }
                     ItemStack stack = parsed.get();
                     int amount = Math.max(1, stored.getInt("amount"));
-                    // 旧版本可能存过超过物品自身上限的堆（比如 64 把剑），读出来时拆成合法的小堆
                     int max = Math.max(1, stack.getMaxCount());
+                    // 损坏/异常存档里的超大数量直接 clamp，避免读档时爆内存
+                    int cap = max * 4096;
+                    if (amount > cap) {
+                        LOGGER.warn("缓存里的物品数量异常（{} 个），已限制为 {}: {}", amount, cap, stack);
+                        amount = cap;
+                    }
+                    // 旧版本可能存过超过物品自身上限的堆（比如 64 把剑），读出来时拆成合法的小堆
                     while (amount > max) {
                         items.add(stack.copyWithCount(max));
                         amount -= max;

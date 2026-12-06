@@ -4,6 +4,7 @@ import com.dropcleaner.data.CleanBatch;
 import com.dropcleaner.data.DropCleanerData;
 import com.dropcleaner.util.ItemDelivery;
 import com.dropcleaner.util.TextUtil;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.LoreComponent;
 import net.minecraft.entity.player.PlayerEntity;
@@ -42,6 +43,11 @@ public class CacheMenu extends GenericContainerScreenHandler {
     public static final int TOTAL_SLOTS = 54;
 
     private static final List<CacheMenu> OPEN = new ArrayList<>();
+
+    static {
+        // 停服/退档时清掉界面引用，避免旧的 server/world 被静态表拖住
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> OPEN.clear());
+    }
 
     private final PlayerEntity player;
     private final BlockPos origin;
@@ -272,13 +278,23 @@ public class CacheMenu extends GenericContainerScreenHandler {
         DropCleanerData data = DropCleanerData.get(serverPlayer.getServer());
         List<CleanBatch> batches = data.batches();
 
-        int[] entry = findEntry(batches, clickedStack);
-        if (entry == null) {
+        // 必须按"点的是哪一格"定位，不能按物品内容全局去找：
+        // 同一物品可能出现在多个批次/同一批次的多个堆里，那样会扣错地方
+        int index = page * ITEM_SLOTS + slot;
+        if (index < 0 || index >= entries.size()) {
             syncFromData();
             return;
         }
-
+        int[] entry = entries.get(index);
+        if (entry[0] < 0 || entry[0] >= batches.size()) {
+            syncFromData();
+            return;
+        }
         CleanBatch batch = batches.get(entry[0]);
+        if (entry[1] < 0 || entry[1] >= batch.items().size()) {
+            syncFromData();
+            return;
+        }
         ItemStack cached = batch.items().get(entry[1]);
         int take = amount < 0 ? cached.getCount() : Math.min(amount, cached.getCount());
 
@@ -308,18 +324,6 @@ public class CacheMenu extends GenericContainerScreenHandler {
     public void onClosed(PlayerEntity clicker) {
         OPEN.remove(this);
         super.onClosed(clicker);
-    }
-
-    private static int[] findEntry(List<CleanBatch> batches, ItemStack clicked) {
-        for (int b = 0; b < batches.size(); b++) {
-            List<ItemStack> items = batches.get(b).items();
-            for (int i = 0; i < items.size(); i++) {
-                if (ItemStack.areItemsAndComponentsEqual(items.get(i), clicked)) {
-                    return new int[]{b, i};
-                }
-            }
-        }
-        return null;
     }
 
     @Override
